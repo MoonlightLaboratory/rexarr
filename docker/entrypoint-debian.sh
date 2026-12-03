@@ -17,7 +17,7 @@ if [ "$(id -u)" = "0" ]; then
   fi
   USER="$(awk -F: -v uid="$PUID" '$3 == uid { print $1; exit }' /etc/passwd || true)"
   if [ -z "$USER" ]; then
-    useradd -M -u "$PUID" -g "$GROUP" -s /usr/sbin/nologin rexarr
+    useradd -M -d "$DATA_DIR" -u "$PUID" -g "$GROUP" -s /usr/sbin/nologin rexarr
     USER=rexarr
   fi
   mkdir -p "$DATA_DIR"
@@ -27,6 +27,9 @@ if [ "$(id -u)" = "0" ]; then
     [ -e "$dev" ] && chmod a+rw "$dev" 2>/dev/null || true
   done
   echo "rexarr: running as $USER ($PUID:$PGID), umask $UMASK, data in $DATA_DIR"
-  exec gosu "$PUID:$PGID" "$@"
+  # gosu sets HOME from /etc/passwd, which points at a home directory that was never created. makemkvcon reads
+  # its registration key from $HOME/.MakeMKV, so without this it reports itself unregistered however the key was
+  # mounted. The Alpine entrypoint has always done this; the two drifted apart. See issue #6.
+  exec gosu "$PUID:$PGID" env HOME="$DATA_DIR" "$@"
 fi
 exec "$@"
