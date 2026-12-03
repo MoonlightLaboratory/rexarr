@@ -30,7 +30,7 @@ import { audioSelectionFor, describeTracks } from './audio.js';
 import { ensureRipFolder } from './ripFolder.js';
 import { extraFileName, extraLabel, guessExtraRoles } from './extras.js';
 import { toLocalPath } from '../paths.js';
-import { canSeeFolder, deliveryProblem, folderIsSettled, importIntoRadarr, importIntoSonarr, type ImportOutcome, type KnownEpisode } from './arrImport.js';
+import { canSeeFolder, deliveryProblem, folderIsSettled, importIntoRadarr, importIntoSonarr, sweepSkipsFolder, type ImportOutcome, type KnownEpisode } from './arrImport.js';
 import { pickAddTarget } from './addTarget.js';
 import { matchLibrary, nameScore, splitSequel, type LibraryCandidate } from './identify.js';
 import { keepAudioTracks } from './remux.js';
@@ -1736,10 +1736,15 @@ export class DiscManager {
   }
 
   /**
-   * Import what is left in the rip folder: episodes whose import failed or was never asked for, files copied there by
-   * hand. Folders that are still being ripped or encoded are skipped. Runs as a scheduled task and from Settings.
+   * Import what is left in the rip folder: episodes whose import failed, files copied there by hand. Folders that
+   * are still being ripped or encoded are skipped.
+   *
+   * `auto` is the scheduled run, which additionally leaves alone any folder whose own rip was ripped with
+   * "Import into Sonarr / Radarr" unticked. Without that it imported them anyway a few minutes later, which made
+   * the tickbox look broken. Pressing Import in Settings passes nothing and imports whatever is there, because
+   * that is somebody asking for it now rather than a decision taken when the disc went in.
    */
-  async importRipFolder(): Promise<{ folder: string; outcomes: ImportOutcome[] }[]> {
+  async importRipFolder({ auto = false }: { auto?: boolean } = {}): Promise<{ folder: string; outcomes: ImportOutcome[] }[]> {
     const { radarr, sonarr } = arr();
     if (!sonarr.configured && !radarr.configured) throw new Error('Sonarr and Radarr are not connected');
     const root = this.ripRoot();
@@ -1763,7 +1768,9 @@ export class DiscManager {
       const dir = path.join(root, e.name);
       if (busy.has(path.resolve(dir)) || !folderIsSettled(dir)) continue;
       // the rip that made this folder knows the series and episodes; without one, Sonarr matches each file itself
-      const rip = store.rips.find((r) => (r.deliveryDir ?? r.outputDir) && path.resolve((r.deliveryDir ?? r.outputDir)!) === path.resolve(dir) && r.media.arrId);
+      const owner = store.rips.find((r) => (r.deliveryDir ?? r.outputDir) && path.resolve((r.deliveryDir ?? r.outputDir)!) === path.resolve(dir));
+      if (sweepSkipsFolder(owner, auto)) continue;
+      const rip = owner?.media.arrId ? owner : undefined;
       try {
         const { radarr } = arr();
         const movie = rip?.media.kind === 'movie';

@@ -259,7 +259,7 @@ tasks.register({
   name: 'Import finished rips',
   interval: () => (store.settings.disc.autoImport !== false && store.settings.sonarr.enabled ? 600 : 0),
   run: async () => {
-    const r = await discs.importRipFolder();
+    const r = await discs.importRipFolder({ auto: true });
     const all = r.flatMap((x) => x.outcomes);
     return all.length ? `${all.filter((o) => o.imported).length} imported, ${all.filter((o) => !o.imported).length} not imported` : 'nothing to import';
   },

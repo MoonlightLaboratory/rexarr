@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Radarr } from '../arr/radarr.js';
 import type { Sonarr } from '../arr/sonarr.js';
+import type { DiscRip } from '../../../shared/types.js';
 import { toArrPath, toLocalPath } from '../paths.js';
 
 interface ManualImportItem {
@@ -208,6 +209,21 @@ export function deliveryProblem(app: string, dir: string, remote: string, outcom
 }
 
 /** Whether a file lies inside a folder (at any depth). */
+/**
+ * Should the sweep leave this folder alone?
+ *
+ * The rip folder is swept every ten minutes for anything still sitting in it - an import that failed, or files
+ * somebody copied there by hand. That is useful, and it was also overriding the "Import into Sonarr / Radarr"
+ * tickbox: a disc ripped with the box unticked was imported anyway a few minutes later, because the sweep only
+ * knew about folders, not about what had been asked for.
+ *
+ * So the automatic sweep now skips a folder whose own rip said not to deliver. Pressing Import in Settings is a
+ * different matter - that is somebody asking now, so it imports whatever is there.
+ */
+export function sweepSkipsFolder(owner: Pick<DiscRip, 'options'> | undefined, auto: boolean): boolean {
+  return auto && owner?.options.deliver === false;
+}
+
 export function isInsideFolder(folder: string, file: string): boolean {
   const rel = path.relative(path.resolve(folder), path.resolve(file));
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
