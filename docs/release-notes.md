@@ -5,6 +5,7 @@ packages. The notes for each version:
 
 | Version | What is in it |
 | --- | --- |
+| [0.1.10.1](release-notes/0.1.10.1.md) | Fixes: the import tickbox is honoured, and MakeMKV finds its key in the MakeMKV image |
 | [0.1.10.0](release-notes/0.1.10.0.md) | TheDiscDB episode mapping, a setup window, Bazarr, a command line, crop detection, UHD and non-English disc checks |
 | [0.1.9.2](release-notes/0.1.9.2.md) | Fixes: duplicate failed rips, drive identification, notification events |
 | [0.1.9.1](release-notes/0.1.9.1.md) | Box sets: disc children with episode ranges, swapping through a set, batch progress |
