@@ -131,7 +131,9 @@ jobs:
           mkdir -p extracted
           case "$file" in
             *.tar.gz) tar -xzf "$file" -C extracted ;;
-            *.zip) unzip -q "$file" -d extracted ;;
+            # windows-latest no longer carries unzip in Git bash; PowerShell is always there.
+            *.zip) if command -v unzip >/dev/null 2>&1; then unzip -q "$file" -d extracted
+                   else powershell -NoProfile -Command "Expand-Archive -LiteralPath '$file' -DestinationPath extracted -Force"; fi ;;
           esac
           scripts/smoke-test.sh extracted "$version"
 
