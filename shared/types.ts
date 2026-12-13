@@ -1786,7 +1786,7 @@ export interface RipMedia {
   /** Where the episode numbers came from, so the page can say rather than imply. */
   episodeSource?: 'thediscdb' | 'rexdb' | 'rexdb-suggested' | 'guess' | 'manual';
   /** The TheDiscDB disc behind them, when that is where they came from. */
-  thediscdb?: { folder: string; release: string; disc: string; url: string };
+  thediscdb?: { folder: string; release: string; disc: string; url: string; /** Somebody pointed at this disc rather than Rexarr recognising it. */ byLink?: boolean };
   /** TheDiscDB was asked and did not have this disc, so contributing it is worth offering. */
   thediscdbMissing?: boolean;
   /** The RexDB entry behind them, when that is where they came from. */

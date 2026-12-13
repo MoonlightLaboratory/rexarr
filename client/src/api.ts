@@ -132,6 +132,14 @@ export const api = {
 
   submitDiscToRexdb: (id: string) => req<{ ok: true; url?: string }>('POST', `/api/disc/rips/${id}/rexdb/submit`),
 
+  /** Take the episode mapping from the TheDiscDB disc at this address. */
+  discFromTheDiscDb: (id: string, url: string) =>
+    req<{ rip: DiscRip; folder: string; release: string; disc: string; url: string; summary: string; setAside: number; shapeAgrees: boolean; ranges: string[] }>(
+      'POST',
+      `/api/disc/rips/${id}/thediscdb`,
+      { url },
+    ),
+
   // ---- rip farm ----
   agents: () => req<AgentRow[]>('GET', '/api/agents'),
   agentTasks: () => req<AgentTask[]>('GET', '/api/agents/tasks'),

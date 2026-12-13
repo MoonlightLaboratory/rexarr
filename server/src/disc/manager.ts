@@ -22,8 +22,8 @@ import { ejectDrive, emptyScanNote, isOpenFailure, openFailureReason, labelToTit
 import { isOnline, listAgents } from '../agents/registry.js';
 import { readOnAgent, runOnAgent } from '../agents/remote.js';
 import { configured as bazarrConfigured, handOff as bazarrHandOff } from '../arr/bazarr.js';
-import { lookupDisc as discDbLookup } from './thediscdb.js';
-import { applyEntry, buildEntry, fingerprintOf, lookupDisc as lookupInRexDb, rexdbSettings, submitEntry } from './rexdb.js';
+import { lookupDisc as discDbLookup, lookupDiscByUrl as discDbLookupByUrl } from './thediscdb.js';
+import { applyEntry, buildEntry, fingerprintOf, lookupDisc as lookupInRexDb, rexdbSettings, submitEntry, titleKey } from './rexdb.js';
 import { boxSetName, discFreed, driveBusy, driveKey, expectedDiscCount, nextWantedDisc, sameSet, sortDiscs } from '../../../shared/boxset.js';
 import { byTitle, omdbConfigured } from '../omdb.js';
 import { audioSelectionFor, describeTracks } from './audio.js';
@@ -1214,21 +1214,53 @@ export class DiscManager {
     await this.applyRexDb(rip);
   }
 
+  /**
+   * A disc somebody has catalogued says what is on it, so what it does not mention is not an episode.
+   *
+   * Discs carry playlists past the ones you would want: the same episode a second time, an alternate cut, the
+   * feature cut into chapters again. Left alone they are full-length titles like any other, so the default
+   * selection takes them and numbers them, and a disc of six episodes rips as twelve with half the library
+   * named wrongly. Once a source has listed what the disc holds, the titles it leaves out are set aside rather
+   * than guessed at - visibly, with a count in the log, and a tick away from coming back if it got it wrong.
+   */
+  static keepOnlyDescribed(
+    rip: Pick<DiscRip, 'titles' | 'selectedTitleIds'> & Pick<Partial<DiscRip>, 'episodeMap' | 'titleRoles'>,
+    titles: Record<string, string>,
+  ): number {
+    const described = new Set(rip.titles.filter((t) => titles[titleKey(t)] !== undefined).map((t) => t.id));
+    // Nothing of theirs is on this disc: a failed lookup, not a disc with no episodes on it.
+    if (!described.size) return 0;
+    // A title the source calls an extra is not an episode, whatever number the guess left on it.
+    if (rip.episodeMap) {
+      for (const [id, role] of Object.entries(rip.titleRoles ?? {})) if (role.kind !== 'episode') delete rip.episodeMap[Number(id)];
+    }
+    const dropped = rip.selectedTitleIds.filter((id) => !described.has(id));
+    if (!dropped.length) return 0;
+    rip.selectedTitleIds = rip.selectedTitleIds.filter((id) => described.has(id));
+    if (rip.episodeMap) for (const id of dropped) delete rip.episodeMap[id];
+    return dropped.length;
+  }
+
   /** TheDiscDB, matched on the playlists the disc holds and how long each one runs. */
   private async applyTheDiscDb(rip: DiscRip): Promise<boolean> {
     const s = store.settings.thediscdb;
     if (!s?.enabled || s.episodeMapping === false || !rip.media.title) return false;
     let hit;
+    let why = '';
     try {
-      hit = await discDbLookup({ title: rip.media.title, year: rip.media.year }, rip.titles);
+      hit = await discDbLookup({ title: rip.media.title, year: rip.media.year }, rip.titles, (line) => {
+        why = line;
+      });
     } catch (err) {
       this.log(rip, `TheDiscDB could not be read: ${(err as Error).message}`);
       return false;
     }
     if (!hit) {
-      // recorded so the page can offer to contribute it, and so the log says why it fell through
-      rip.media.thediscdbMissing = true;
-      this.log(rip, 'TheDiscDB does not have this disc yet');
+      // Why it fell through, when there is a why: a series filed under another year and a disc nobody has
+      // catalogued are both "no answer", and the first is not something to go and contribute.
+      this.log(rip, why || 'TheDiscDB does not have this disc yet');
+      // recorded so the page can offer to contribute it - only when the series itself was there to look in
+      if (!why) rip.media.thediscdbMissing = true;
       return false;
     }
     const mapping = applyEntry({ titles: hit.titles } as never, rip.titles);
@@ -1242,8 +1274,62 @@ export class DiscManager {
     rip.media.episodeSource = 'thediscdb';
     rip.media.thediscdbMissing = false;
     rip.media.thediscdb = { folder: hit.folder, release: hit.release, disc: hit.disc, url: hit.url };
+    const setAside = DiscManager.keepOnlyDescribed(rip, hit.titles);
     this.log(rip, `TheDiscDB knows this disc (${hit.folder} · ${hit.release} · ${hit.disc}): ${mapping.summary}`);
+    if (setAside) this.log(rip, `${setAside} title(s) it does not mention were unticked - tick any it should have`);
     return true;
+  }
+
+  /**
+   * TheDiscDB, for a disc somebody pointed at by its address.
+   *
+   * The same mapping as the automatic path, from the same place, differing only in how the disc was found: by
+   * being told rather than by being recognised. Which means it also applies when recognition could never have
+   * worked - a series whose year Sonarr and TheDiscDB spell differently has no folder to search at all - and
+   * why a disc whose shape disagrees is applied anyway, with the disagreement said out loud rather than used
+   * as grounds to refuse. The person is holding the disc and reading its page; Rexarr is comparing durations.
+   */
+  async applyDiscDbUrl(id: string, url: string) {
+    const rip = this.get(id);
+    if (!rip) throw new Error('rip not found');
+    if (rip.media.kind !== 'series') throw new Error('episode mapping is for series discs: this one is not');
+    if (!rip.titles.length) throw new Error('this disc has not been read yet, so there is nothing to map');
+    // the names are decided when the rip starts, so changing them under a running one would only confuse it
+    if (!['ready', 'failed', 'cancelled'].includes(rip.status)) throw new Error(`this disc is ${rip.status}: the episodes cannot be changed now`);
+
+    const found = await discDbLookupByUrl(url, rip.titles, { title: rip.media.title, year: rip.media.year });
+    const mapping = applyEntry({ titles: found.match.titles } as never, rip.titles);
+    if (!Object.keys(mapping.episodeMap).length && !Object.keys(mapping.titleRoles).length) {
+      throw new Error('that disc is in TheDiscDB, but none of its titles are on the disc in the drive');
+    }
+
+    rip.episodeMap = { ...rip.episodeMap, ...mapping.episodeMap };
+    rip.titleRoles = { ...rip.titleRoles, ...mapping.titleRoles };
+    if (mapping.skip.length) rip.selectedTitleIds = rip.selectedTitleIds.filter((tid) => !mapping.skip.includes(tid));
+    if (mapping.seasonNumber !== undefined) rip.media.seasonNumber = mapping.seasonNumber;
+    if (mapping.episodeStart !== undefined) rip.media.episodeStart = mapping.episodeStart;
+    rip.media.episodeStartGuessed = false;
+    rip.media.episodeSource = 'thediscdb';
+    rip.media.thediscdbMissing = false;
+    rip.media.thediscdb = { folder: found.match.folder, release: found.match.release, disc: found.match.disc, url: found.match.url, byLink: true };
+    const setAside = DiscManager.keepOnlyDescribed(rip, found.match.titles);
+    this.log(rip, `TheDiscDB, from a link (${found.match.folder} · ${found.match.release} · ${found.match.disc}): ${mapping.summary}`);
+    if (setAside) this.log(rip, `${setAside} title(s) it does not mention were unticked - tick any it should have`);
+    if (!found.shapeAgrees) this.log(rip, 'the disc in the drive does not hold the playlists that disc holds - applied as asked, but worth checking');
+    if (found.ranges.length) this.log(rip, `left alone: ${found.ranges.join(', ')} - one playlist holding several episodes, which cannot be named yet`);
+    store.saveRips();
+    this.emit(rip);
+    return {
+      rip,
+      folder: found.match.folder,
+      release: found.match.release,
+      disc: found.match.disc,
+      url: found.match.url,
+      summary: mapping.summary,
+      setAside,
+      shapeAgrees: found.shapeAgrees,
+      ranges: found.ranges,
+    };
   }
 
   private async applyRexDb(rip: DiscRip) {

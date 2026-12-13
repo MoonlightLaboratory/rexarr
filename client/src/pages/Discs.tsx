@@ -862,8 +862,11 @@ function RipCard({ rip, onLog, nested }: { rip: DiscRip; onLog: (r: DiscRip) => 
                   {' '}
                   These episode numbers came from{' '}
                   <a href={media.thediscdb.url} target="_blank" rel="noreferrer">TheDiscDB</a> — this exact disc
-                  ({media.thediscdb.release} · {media.thediscdb.disc}), matched on the playlists it holds and how long
-                  each one runs, not on its name. Change anything that is wrong; what you set wins.
+                  ({media.thediscdb.release} · {media.thediscdb.disc}),{' '}
+                  {media.thediscdb.byLink
+                    ? 'the one you pointed at'
+                    : 'matched on the playlists it holds and how long each one runs, not on its name'}. Change anything
+                  that is wrong; what you set wins.
                 </strong>
               )}
               {media.thediscdbMissing && settings?.thediscdb?.offerToContribute !== false && settings?.thediscdb?.enabled !== false && (
@@ -901,6 +904,17 @@ function RipCard({ rip, onLog, nested }: { rip: DiscRip; onLog: (r: DiscRip) => 
               {sonarrEpisodes === null && media.arrId === undefined && ' Identify the series to pick episodes by name.'}
               {media.seriesType === 'anime' && !media.absoluteNumbering && ' This is an anime series in Sonarr – turn on absolute numbering if it uses absolute episode numbers.'}
             </div>
+          )}
+          {isSeries && (
+            <TheDiscDbLink
+              rip={rip}
+              onApplied={(next) => {
+                setMedia(next.media);
+                setSelected(next.selectedTitleIds);
+                setEpisodeMap(next.episodeMap ?? {});
+                setTitleRoles(next.titleRoles ?? {});
+              }}
+            />
           )}
           <RexDbPanel rip={rip} />
           <div className="inline mt" style={{ gap: 14 }}>
@@ -1269,7 +1283,83 @@ function bestAudioTracks(tracks: DiscAudioTrack[]): number[] {
   return [...best.values()].map((t) => t.index).sort((a, b) => a - b);
 }
 
-/** Compact version of the Transcode dialog's size panel. */
+/**
+ * Being told which disc this is.
+ *
+ * Matching a disc by the playlists it holds answers most of them, but not the ones where Rexarr never gets as
+ * far as looking: a complete-series box whose year Sonarr and TheDiscDB spell differently has no folder to
+ * search. Somebody looking at the disc's page knows the answer, so this takes it from them - and what they say
+ * wins over the shape test, which is why a disagreement is reported rather than refused.
+ */
+function TheDiscDbLink({ rip, onApplied }: { rip: DiscRip; onApplied: (rip: DiscRip) => void }) {
+  const { settings, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  if (settings?.thediscdb?.enabled === false) return null;
+
+  const apply = async () => {
+    setBusy(true);
+    setProblem(null);
+    setNote(null);
+    try {
+      const r = await api.discFromTheDiscDb(rip.id, url.trim());
+      // the page is holding a draft of this rip, and the draft is now the older answer
+      onApplied(r.rip);
+      toast('info', `TheDiscDB: ${r.disc} — ${r.summary}`);
+      setUrl('');
+      setOpen(false);
+      // the parts worth seeing after the toast has gone
+      const said = [
+        r.shapeAgrees ? '' : 'The disc in the drive does not hold the playlists that one holds — check the episodes below before ripping.',
+        r.setAside ? `${r.setAside} title${r.setAside > 1 ? 's' : ''} that disc does not mention ${r.setAside > 1 ? 'were' : 'was'} unticked — tick any that should be ripped.` : '',
+        r.ranges.length ? `${r.ranges.join(', ')} were left alone: that disc holds them as one playlist, which Rexarr cannot name as separate episodes yet.` : '',
+      ].filter(Boolean);
+      setNote(said.join(' ') || null);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="small mt">
+      {!open ? (
+        <button className="btn sm" onClick={() => setOpen(true)}>
+          Episodes from a TheDiscDB link…
+        </button>
+      ) : (
+        <div className="inline" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            style={{ flex: 1, minWidth: 280 }}
+            value={url}
+            autoFocus
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && url.trim() && !busy && void apply()}
+            placeholder="https://thediscdb.com/series/…/releases/…/discs/s08d01"
+          />
+          <button className="btn sm primary" disabled={busy || !url.trim()} onClick={() => void apply()}>
+            {busy ? 'Reading…' : 'Apply'}
+          </button>
+          <button className="btn sm" disabled={busy} onClick={() => { setOpen(false); setProblem(null); }}>
+            Cancel
+          </button>
+          <span className="dim" style={{ flexBasis: '100%' }}>
+            Open the disc on thediscdb.com and paste its address. A link to the series or to one release works
+            too — then the disc is matched inside just that.
+          </span>
+        </div>
+      )}
+      {problem && <div className="error small" style={{ marginTop: 6 }}>{problem}</div>}
+      {note && <div className="small dim" style={{ marginTop: 6 }}>{note}</div>}
+    </div>
+  );
+}
+
 /**
  * Contributing this disc to RexDB.
  *
@@ -1604,6 +1694,7 @@ function BatchCard({ rips, onLog, onChanged, waitingFor = [] }: { rips: DiscRip[
   );
 }
 
+/** Compact version of the Transcode dialog's size panel. */
 function RipEstimate({ titles, sourceBytes, estimate, transcode }: { titles: number; sourceBytes: number; estimate: DiscEstimate | null; transcode: boolean }) {
   const out = transcode ? estimate?.transcode?.bytes : estimate?.ripBytes;
   const saved = out && sourceBytes ? Math.round((1 - out / sourceBytes) * 100) : 0;

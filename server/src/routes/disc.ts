@@ -103,6 +103,25 @@ export default async function discRoutes(app: FastifyInstance) {
     return { ok: true, url: sent.url };
   });
 
+  /**
+   * Apply the disc at a TheDiscDB address to this rip.
+   *
+   * The escape hatch for every disc the automatic match cannot reach: a box set whose year nobody spells the
+   * same way, a release pressed twice, a disc the shape test calls a draw. What comes back is what it did, so
+   * the page can say which disc it read and what it could not take from it.
+   */
+  app.post<{ Params: { id: string } }>('/api/disc/rips/:id/thediscdb', async (req, reply) => {
+    const body = z.object({ url: z.string().min(1).max(500) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'a TheDiscDB address is required' });
+    if (!discs.get(req.params.id)) return reply.code(404).send({ error: 'rip not found' });
+    try {
+      return await discs.applyDiscDbUrl(req.params.id, body.data.url);
+    } catch (err) {
+      // every one of these is a sentence for the person who pasted the link, not a status code to decode
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.get<{ Params: { id: string }; Querystring: { refresh?: string } }>('/api/disc/rips/:id/rexdb', async (req, reply) => {
     const rip = discs.get(req.params.id);
     if (!rip) return reply.code(404).send({ error: 'rip not found' });

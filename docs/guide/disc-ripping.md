@@ -216,15 +216,45 @@ up without translation.
 **The disc is matched on its shape, not its label** — the playlists it holds and how long each one runs. This is
 the part that has to be right: the discs of one box set are pressed from the same template and carry the very
 same playlist numbers, so on names alone disc 2 would be read as disc 1 and the episodes numbered wrongly with
-nothing to say so. Four fifths of the titles have to line up, both ways, within five seconds each. Anything less
+nothing to say so. Nearly every title their entry describes has to be on the disc, within five seconds each —
+a disc described in some depth may miss one, a disc described by two titles has to agree on both. Anything less
 is not this disc, and Rexarr says nothing rather than something wrong.
 
-Only an exact match is applied, and the Discs page links to the entry it used. Whatever you set by hand still
-wins.
+What it does not ask is whether everything on the disc is described. Nobody catalogues the trailers, and a disc
+is not the wrong disc for holding them.
+
+Only an exact match is applied, and the Discs page links to the entry it used. **Titles their entry does not
+mention are unticked** — a disc carries the same episode twice, an alternate cut, the feature cut into chapters
+again, and left alone those rip as episodes of their own. The count is shown, and a tick puts any of them back.
+Whatever you set by hand still wins.
 
 Looking a disc up **sends nothing anywhere**: public files are read from their data repository and cached.
 **Settings → Connections → TheDiscDB** turns the whole thing off, or just the episode mapping — the barcode
 lookup is the same setting's other half.
+
+#### Telling Rexarr which disc it is
+
+Matching by shape cannot answer a disc Rexarr never looks for. The folder a series lives in at TheDiscDB carries
+its year, and a series the *arr has not matched — or has matched to a different year — is looked for somewhere
+that was never going to hold it. The log says so rather than claiming the disc is missing.
+
+**Episodes from a TheDiscDB link…**, under the title list on a series disc, is the way past all of it. Open the
+disc on thediscdb.com, copy the address, paste it:
+
+```
+https://thediscdb.com/series/supernatural-2005/releases/2021-complete-series-blu-ray/discs/s08d01
+```
+
+and that disc's mapping is applied — no shape matching, no series lookup, nothing to identify first. A link to
+the series or to one of its releases works too; then the disc in the drive is matched by shape inside just that,
+which is also how to answer a complete-series box where two discs fit and disagree.
+
+If the disc in the drive does not hold the playlists that one holds, it is applied anyway and the page says they
+disagree. You are holding the disc and reading its page; Rexarr is comparing durations.
+
+One thing a link cannot fix: some discs are catalogued as a single playlist holding several episodes at once
+(`Episode: 1-6`, the early discs of a few complete-series sets). Rexarr names one file per episode, so those
+titles are left alone and named in the message.
 
 #### A disc it does not have
 
